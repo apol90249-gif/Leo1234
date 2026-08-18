@@ -1,0 +1,266 @@
+-- [[ leopkpk v200 Script ]] --
+local OrionLib = loadstring(game:HttpGet('https://raw.githubusercontent.com/shlexware/Orion/main/source'))()
+local Window = OrionLib:MakeWindow({
+    Name = "leopkpk v200", 
+    HidePremium = false, 
+    SaveConfig = true, 
+    ConfigFolder = "leopkpk_Config",
+    IntroText = "leopkpk v200 Loaded!"
+})
+
+-- Services & Variables
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+
+local Settings = {
+    SpeedToggle = false,
+    WalkSpeed = 16,
+    JumpToggle = false,
+    JumpPower = 50,
+    Noclip = false,
+    ESP = false,
+    Fly = false,
+    FlySpeed = 50,
+    Aimbot = false,
+    AimbotDistance = 500,
+    FOVRadius = 100,
+    AirWalk = false,
+    VehicleSpeedToggle = false,
+    VehicleSpeed = 50
+}
+
+-- ===== TAB 1: ตัวผู้เล่น (Player) =====
+local PlayerTab = Window:MakeTab({Name = "ตัวผู้เล่น", Icon = "rbxassetid://4483345998", PremiumOnly = false})
+
+PlayerTab:AddToggle({
+    Name = "เปิด/ปิด วิ่งเร็ว (Speed)",
+    Default = false,
+    Callback = function(Value) Settings.SpeedToggle = Value end
+})
+
+PlayerTab:AddSlider({
+    Name = "ปรับความเร็ววิ่ง",
+    Min = 16, Max = 500, Default = 16, Color = Color3.fromRGB(0, 255, 150), Increment = 1, ValueName = "Speed",
+    Callback = function(Value) Settings.WalkSpeed = Value end
+})
+
+PlayerTab:AddToggle({
+    Name = "เปิด/ปิด กระโดดสูง (Jump)",
+    Default = false,
+    Callback = function(Value) Settings.JumpToggle = Value end
+})
+
+PlayerTab:AddSlider({
+    Name = "ปรับความสูงกระโดด",
+    Min = 50, Max = 500, Default = 50, Color = Color3.fromRGB(0, 255, 150), Increment = 1, ValueName = "Power",
+    Callback = function(Value) Settings.JumpPower = Value end
+})
+
+PlayerTab:AddToggle({
+    Name = "เดินทะลุ (Noclip)",
+    Default = false,
+    Callback = function(Value) Settings.Noclip = Value end
+})
+
+PlayerTab:AddToggle({
+    Name = "เดินบนอากาศ (Air Walk)",
+    Default = false,
+    Callback = function(Value) Settings.AirWalk = Value end
+})
+
+-- ===== TAB 2: การบิน & ยานพาหนะ =====
+local MoveTab = Window:MakeTab({Name = "การเคลื่อนที่/รถ", Icon = "rbxassetid://4483345998", PremiumOnly = false})
+
+MoveTab:AddToggle({
+    Name = "เปิด/ปิด บิน (Fly)",
+    Default = false,
+    Callback = function(Value) Settings.Fly = Value end
+})
+
+MoveTab:AddSlider({
+    Name = "ปรับความเร็วบิน",
+    Min = 10, Max = 300, Default = 50, Color = Color3.fromRGB(255, 170, 0), Increment = 5, ValueName = "Fly Speed",
+    Callback = function(Value) Settings.FlySpeed = Value end
+})
+
+MoveTab:AddToggle({
+    Name = "เปิด/ปิด สปีดรถทุกชนิด",
+    Default = false,
+    Callback = function(Value) Settings.VehicleSpeedToggle = Value end
+})
+
+MoveTab:AddSlider({
+    Name = "ปรับสปีดรถ (ไม่ลอย)",
+    Min = 10, Max = 500, Default = 50, Color = Color3.fromRGB(255, 170, 0), Increment = 5, ValueName = "Vehicle Speed",
+    Callback = function(Value) Settings.VehicleSpeed = Value end
+})
+
+-- ===== TAB 3: มองทะลุ & ล็อกหัว =====
+local CombatTab = Window:MakeTab({Name = "มองทะลุ & ล็อกหัว", Icon = "rbxassetid://4483345998", PremiumOnly = false})
+
+CombatTab:AddToggle({
+    Name = "มองทะลุตัวละคร (ESP)",
+    Default = false,
+    Callback = function(Value) Settings.ESP = Value end
+})
+
+CombatTab:AddToggle({
+    Name = "เปิด/ปิด เป้าล็อกหัว (Aimbot)",
+    Default = false,
+    Callback = function(Value) Settings.Aimbot = Value end
+})
+
+CombatTab:AddSlider({
+    Name = "ระยะการล็อก (Distance)",
+    Min = 50, Max = 2000, Default = 500, Color = Color3.fromRGB(255, 50, 50), Increment = 20, ValueName = "Studs",
+    Callback = function(Value) Settings.AimbotDistance = Value end
+})
+
+CombatTab:AddSlider({
+    Name = "ขนาดวงกลมล็อกเป้า (FOV Circle)",
+    Min = 20, Max = 500, Default = 100, Color = Color3.fromRGB(255, 50, 50), Increment = 5, ValueName = "Pixels",
+    Callback = function(Value) Settings.FOVRadius = Value end
+})
+
+-- ===== SYSTEM LOGIC =====
+
+-- FOV Circle Drawing
+local fovCircle = Drawing.new("Circle")
+fovCircle.Thickness = 1.5
+fovCircle.Color = Color3.fromRGB(255, 50, 50)
+fovCircle.Filled = false
+fovCircle.Visible = false
+
+-- AirWalk Platform Instance
+local airPlatform = Instance.new("Part")
+airPlatform.Size = Vector3.new(6, 1, 6)
+airPlatform.Anchored = true
+airPlatform.Transparency = 1
+airPlatform.Name = "AirWalkPlatform"
+
+-- Fly Velocity
+local flyVelocity = Instance.new("BodyVelocity")
+flyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+
+-- Function: Get Closest Player Head inside FOV
+local function getClosestHead()
+    local targetHead = nil
+    local shortestDist = Settings.FOVRadius
+    local mousePos = UserInputService:GetMouseLocation()
+
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("Head") and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            local head = player.Character.Head
+            local localHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            
+            if localHRP then
+                local worldDist = (head.Position - localHRP.Position).Magnitude
+                if worldDist <= Settings.AimbotDistance then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+                    if onScreen then
+                        local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                        if screenDist < shortestDist then
+                            shortestDist = screenDist
+                            targetHead = head
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return targetHead
+end
+
+-- Main Update Loop
+RunService.Stepped:Connect(function()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+
+    -- Speed & Jump
+    if hum then
+        if Settings.SpeedToggle then hum.WalkSpeed = Settings.WalkSpeed end
+        if Settings.JumpToggle then hum.UseJumpPower = true hum.JumpPower = Settings.JumpPower end
+    end
+
+    -- Noclip
+    if Settings.Noclip then
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.CanCollide then
+                part.CanCollide = false
+            end
+        end
+    end
+
+    -- Vehicle Speed (พุ่งตามทิศทางรถ โดยคุมความสูง Y ไม่ให้รถลอย)
+    if Settings.VehicleSpeedToggle and hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+        local seat = hum.SeatPart
+        local currentY = seat.AssemblyLinearVelocity.Y
+        local moveDir = seat.CFrame.LookVector * (seat.Throttle * Settings.VehicleSpeed)
+        seat.AssemblyLinearVelocity = Vector3.new(moveDir.X, currentY, moveDir.Z)
+    end
+end)
+
+-- Render Loop for Visuals & Fly
+RunService.RenderStepped:Connect(function()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+    -- Air Walk
+    if Settings.AirWalk and hrp then
+        airPlatform.Parent = workspace
+        airPlatform.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y - 3.5, hrp.Position.Z)
+    else
+        airPlatform.Parent = nil
+    end
+
+    -- Fly Mode
+    if Settings.Fly and hrp then
+        flyVelocity.Parent = hrp
+        local moveVector = Vector3.new()
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveVector = moveVector + Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveVector = moveVector - Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveVector = moveVector - Camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveVector = moveVector + Camera.CFrame.RightVector end
+        flyVelocity.Velocity = moveVector * Settings.FlySpeed
+    else
+        flyVelocity.Parent = nil
+    end
+
+    -- ESP Highlight
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local highlight = player.Character:FindFirstChild("leopk_ESP")
+            if Settings.ESP then
+                if not highlight then
+                    highlight = Instance.new("Highlight")
+                    highlight.Name = "leopk_ESP"
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    highlight.Parent = player.Character
+                end
+            elseif highlight then
+                highlight:Destroy()
+            end
+        end
+    end
+
+    -- Aimbot Logic & FOV
+    local mousePos = UserInputService:GetMouseLocation()
+    fovCircle.Position = mousePos
+    fovCircle.Radius = Settings.FOVRadius
+    fovCircle.Visible = Settings.Aimbot
+
+    if Settings.Aimbot then
+        local target = getClosestHead()
+        if target then
+            Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+        end
+    end
+end)
+
+OrionLib:Init()
